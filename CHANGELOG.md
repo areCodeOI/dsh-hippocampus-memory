@@ -2,6 +2,47 @@
 
 本项目遵循语义化版本；数据库 schema 变更会单独标注。
 
+## 0.7.1 — 2026-12-08
+
+修补版本：修复跨项目乱用记忆，补齐顶层索引层与按使用频率降级。数据库 schema 不变。
+
+### Fixed
+
+- **跨项目记忆污染**：`retrievalScore` 有 27% 权重与主题无关（weight/近期/置信/层级），
+  高 importance 的其他项目记忆会压过本项目的弱匹配。召回新增**词法门槛**：
+  `lexicalScore(query, memory) <= 0` 直接丢弃。
+- **设置漂移**：旧版本存进 DB 的设置会永久钉住旧默认值（4 条/1200 字/0.18），
+  代码改默认不生效。新增 `HUB_SETTINGS_VERSION` 迁移：只迁移「仍等于旧内置默认」的值，
+  手动改过的一律保留。
+- **一条过线不再拖整批写入**：写判定改为**逐条**进行，低于 `hubWriteThreshold` 的候选记入
+  `suppressed.reason='below-write-threshold'`，不再随同批高分候选一起落库。
+- **任务指令不再被当成稳定事实**：新增 `isTaskLike()` 识别祈使句/命令行/路径/任务板术语；
+  任务候选强制降为 `episodic`、importance ≤ 4，且绝不进入「自主批准」。
+- **误判信号收紧**：`preference`/`explicit` 不再被技术词 `always-on-top`、`pnpm 管理` 等误命中。
+- **注入更安静、更干净**：默认召回 4→3 条、1200→800 字、最低相关分 0.18→0.25；
+  任务类记忆（含旧版本已写入、无 `taskLike` 标记的）在注入前运行时过滤，不删除原始数据。
+- 新增 `test/hub-regression.test.mjs`（6 项回归测试）。
+
+### Added
+
+- **顶层索引层**（`lib/hub-index.js`）：每轮注入一个**目录**而非正文——告诉模型「有什么、在哪」，
+  需要正文时再调 `memory_search`。命名空间隔离、只收稳定条目、安全头尾永不截断、
+  按真实使用排序。默认 8 条 / 600 字，`hubIndex: false` 可关。
+- **按使用频率降级**：`memory_replay` 新增第 5 步。注入命中时记 `markHubUsed()`
+  （独立于驱动衰减的 `access_count`）；replay 时闲置超 30 天且从未用过的条目移出索引，
+  仍可被搜到。**非破坏性**：不改 kind/importance/内容，可反复执行。
+- **自动命名空间**：从 Session 工作目录推导项目名（优先 git 仓库根名，容器目录不建桶）。
+  写入落到项目空间；召回读项目空间 + `default` 里的 persona（用户偏好本就跨项目）。
+- 新增 `test/hub-index.test.mjs`（8 项）与 `test/hub-namespace.test.mjs`（5 项）。
+
+### Notes
+
+- 历史库里此前被错误自主批准的任务指令不会被删除；新逻辑在注入时运行时识别并跳过。
+- 数据库 schema 不变；已保存的 hub 设置按 `HUB_SETTINGS_VERSION` 迁移，手动改过的值保留。
+- 一次性迁移已把 49 条带明确项目名的历史记忆归位到项目命名空间
+  （qrealy 23 / oiapi-platform 16 / dsh-hippocampus-memory 8 / win 2）；
+  persona、跨项目歧义、无项目名的记忆保持在 `default`。
+
 ## 0.7.0 — 2026-11-14
 
 ### Added

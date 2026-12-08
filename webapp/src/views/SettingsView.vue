@@ -224,9 +224,9 @@ const hubSettings = ref({
   capture: true,
   autoApprove: true,
   captureMaxPerTurn: 2,
-  recallLimit: 4,
-  recallMaxChars: 1200,
-  recallMinScore: 0.18,
+  recallLimit: 3,
+  recallMaxChars: 800,
+  recallMinScore: 0.25,
   namespace: '',
 })
 const hubSaving = ref(false)

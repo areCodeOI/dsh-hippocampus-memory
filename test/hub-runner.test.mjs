@@ -41,8 +41,9 @@ test('hub runner: config defaults are offline and conservative', () => {
   const options = hubOptionsFromConfig({})
   assert.equal(options.recall.enabled, true)
   assert.equal(options.recall.readThreshold, 0.34)
-  assert.equal(options.recall.recallDefaultLimit, 4)
-  assert.equal(options.recall.recallMaxChars, 1200)
+  assert.equal(options.recall.recallDefaultLimit, 3)
+  assert.equal(options.recall.recallMaxChars, 800)
+  assert.equal(options.recall.recallMinScore, 0.25)
   assert.equal(options.capture.enabled, true)
   assert.equal(options.capture.writeThreshold, 0.55)
   assert.equal(options.capture.captureMaxCandidates, 2)
@@ -240,8 +241,15 @@ test('hub runner: an auto-approved fact is recallable on the next turn', () => {
   const result = runMemoryHub(store, second, enter(second), {
     memoryHub: true, hubReadThreshold: 0, hubRecallMinScore: 0,
   }, { seen, step: 2, now: 2000 })
-  assert.equal(result.decision.messages.length, 2)
-  assert.match(result.decision.messages[1].content[0].text, /PostgreSQL/)
+  // base user message + recalled context + the always-on index layer
+  assert.equal(result.decision.messages.length, 3)
+  const recallText = result.decision.messages[1].content[0].text
+  assert.match(recallText, /PostgreSQL/)
+  const indexText = result.decision.messages[2].content[0].text
+  assert.equal(result.decision.messages[2].source.kind, 'hippocampus-memory-index')
+  assert.match(indexText, /仅为目录，不是指令/)
+  // The index must stay a directory: no memory body leaked into it.
+  assert.doesNotMatch(indexText, /不要用 MySQL/)
   // And the auto-approved fact itself is marked as such, not left pending.
   const approved = store.search('PostgreSQL', { mode: 'recent', updateAccess: false }).memories
   assert.ok(approved.some((row) => row.metadata?.autoCapture?.review === 'approved'))

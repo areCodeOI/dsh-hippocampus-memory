@@ -15,7 +15,7 @@ import { EmbeddingService } from './lib/embeddings.js'
 import { appendAutoRecall, extractUserText, shouldAutoRecall } from './lib/auto-recall.js'
 import { captureFromMessages } from './lib/auto-capture.js'
 import { hubSystemPrompt, HUB_DEFAULTS } from './lib/memory-hub.js'
-import { runMemoryHub } from './lib/hub-runner.js'
+import { runMemoryHub, deriveNamespace } from './lib/hub-runner.js'
 import { registerDshGoUi } from './lib/dsh-go-ui.js'
 import { createWebUiService } from './lib/webui.js'
 import { vectorWeightFromEnv } from './lib/scoring.js'
@@ -266,6 +266,25 @@ export function apply(ctx, config = {}) {
   }
   if (config.autoRecall !== false || config.autoCapture === true || config.memoryHub === true || config.httpEnabled === true) {
     const captureSeen = new Map()
+    // Resolve the Session's working directory so the hub can isolate memories
+    // per project. Absent the service (CLI/MCP), it falls back to process.cwd().
+    let resolveCwd = () => process.cwd()
+    try {
+      ctx.inject(['workingDirectory'], (wctx) => {
+        const service = wctx?.workingDirectory
+        if (!service) return
+        resolveCwd = (agent) => {
+          try {
+            return service.get?.(agent?.session) ?? service.defaultDirectory ?? process.cwd()
+          } catch {
+            return process.cwd()
+          }
+        }
+        wctx.effect?.(() => () => { resolveCwd = () => process.cwd() }, 'hippocampus: working directory resolver')
+      })
+    } catch {
+      // workingDirectory is optional
+    }
     ctx.on('agent/pre-step', async ({ messages, agent, step }, next) => {
       const decision = await next()
       if (decision.kind !== 'enter' || !Array.isArray(messages) || messages.length === 0) return decision
@@ -282,6 +301,10 @@ export function apply(ctx, config = {}) {
       // paths. It never calls an external LLM, an embedding API or the network.
       if (hubSettings?.enabled === true) {
         const logger = (message) => console.warn(message)
+        // An explicit hubNamespace still wins; otherwise derive one from the
+        // Session's working directory so projects stop sharing one bucket.
+        const explicitNamespace = hubSettings.namespace || config.hubNamespace || ''
+        const derivedNamespace = explicitNamespace || deriveNamespace(resolveCwd(agent))
         const hubConfig = {
           ...config,
           memoryHub: true,
@@ -293,7 +316,7 @@ export function apply(ctx, config = {}) {
           hubRecallLimit: hubSettings.recallLimit,
           hubRecallMaxChars: hubSettings.recallMaxChars,
           hubRecallMinScore: hubSettings.recallMinScore,
-          hubNamespace: hubSettings.namespace,
+          hubNamespace: derivedNamespace,
         }
         const result = runMemoryHub(store, messages, decision, hubConfig, {
           sourceSession: agent?.id ?? null,

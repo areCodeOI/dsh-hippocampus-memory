@@ -58,9 +58,9 @@
         hubCapture: true
         hubAutoApprove: true     # 高置信用户事实自主生效，无需人工批准
         hubCaptureMaxPerTurn: 2
-        hubRecallLimit: 4
-        hubRecallMaxChars: 1200
-        hubRecallMinScore: 0.18
+        hubRecallLimit: 3
+        hubRecallMaxChars: 800
+        hubRecallMinScore: 0.25
         hubNamespace: ''
         autoRecallLimit: 4
         autoRecallMaxChars: 1200
